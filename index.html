@@ -99,14 +99,21 @@
     </main>
 
     <!-- DATA INPUT SLIP TEMPLATE (MODAL OVERLAY) -->
-    <div id="input-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 hidden z-50">
-        <div class="bg-[#111111] border border-neutral-800 w-full max-w-lg p-6 flex flex-col">
+    <div id="input-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 hidden z-50 overflow-y-auto">
+        <div class="bg-[#111111] border border-neutral-800 w-full max-w-lg p-6 flex flex-col my-auto">
             <div class="flex justify-between items-center mb-6">
-                <h2 class="text-sm font-bold uppercase tracking-widest text-white">Log New Action Slip</h2>
+                <h2 id="modal-title" class="text-sm font-bold uppercase tracking-widest text-white">Log New Action Slip</h2>
                 <button onclick="toggleModal(false)" class="text-neutral-500 hover:text-white text-lg focus:outline-none cursor-pointer">×</button>
             </div>
             
+            <!-- PARLAY CHIP ACCENT BUTTONS -->
+            <div id="parlay-selector-container" class="flex space-x-4 mb-4">
+                <button type="button" id="btn-type-single" onclick="setSlipMode('single')" class="text-xs px-3 py-1 bg-white text-black font-bold uppercase tracking-wider cursor-pointer">Single Bet</button>
+                <button type="button" id="btn-type-parlay" onclick="setSlipMode('parlay')" class="text-xs px-3 py-1 border border-neutral-800 text-neutral-400 uppercase tracking-wider cursor-pointer">Parlay Combo</button>
+            </div>
+
             <form id="slip-form" onsubmit="saveNewSlip(event)" class="space-y-4 text-sm">
+                <input type="hidden" id="form-edit-id">
                 <div class="grid grid-cols-2 gap-4">
                     <div>
                         <label class="block text-xs text-neutral-500 uppercase mb-1">Event / Card Name</label>
@@ -118,12 +125,15 @@
                     </div>
                 </div>
 
-                <div>
-                    <label class="block text-xs text-neutral-500 uppercase mb-1">Selection / Matchup</label>
-                    <input type="text" id="form-selection" required placeholder="Fighter A vs Fighter B / Custom Action" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                <!-- DYNAMIC LEGS LAYER CONTAINER -->
+                <div id="legs-wrapper" class="space-y-4 max-h-[300px] overflow-y-auto pr-1">
+                    <!-- Dynamic form slots automatically injected here -->
                 </div>
 
-                <div class="grid grid-cols-3 gap-4">
+                <!-- ADD LEG CONTROL SYSTEM -->
+                <button type="button" id="btn-add-leg" onclick="appendLegInputs()" class="w-full border border-dashed border-neutral-800 text-neutral-500 hover:text-white text-xs py-2 uppercase tracking-wider hidden transition-colors cursor-pointer">+ Add Multi-Leg Node</button>
+
+                <div class="grid grid-cols-3 gap-4 border-t border-neutral-900 pt-4">
                     <div>
                         <label class="block text-xs text-neutral-500 uppercase mb-1">Bet Type</label>
                         <input type="text" id="form-type" required placeholder="ML, Prop, Table" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
@@ -138,7 +148,7 @@
                     </div>
                 </div>
 
-                <button type="submit" class="w-full bg-white text-black font-bold uppercase tracking-wider py-3 mt-4 hover:bg-neutral-200 transition-colors cursor-pointer">Submit Slip to Ledger</button>
+                <button type="submit" id="btn-submit-slip" class="w-full bg-white text-black font-bold uppercase tracking-wider py-3 mt-4 hover:bg-neutral-200 transition-colors cursor-pointer">Submit Slip to Ledger</button>
             </form>
         </div>
     </div>
@@ -147,6 +157,7 @@
     <script>
         let ledger = JSON.parse(localStorage.getItem('linework_ledger')) || [];
         let currentTimeframeView = 'week';
+        let currentSlipMode = 'single';
 
         // Initialize App UI States
         document.getElementById('form-date').valueAsDate = new Date();
@@ -155,8 +166,93 @@
         function toggleModal(show) {
             const modal = document.getElementById('input-modal');
             modal.classList.toggle('hidden', !show);
-            if(show) document.getElementById('slip-form').reset();
+            if(show) {
+                document.getElementById('slip-form').reset();
+                document.getElementById('form-edit-id').value = '';
+                document.getElementById('modal-title').innerText = "Log New Action Slip";
+                document.getElementById('btn-submit-slip').innerText = "Submit Slip to Ledger";
+                document.getElementById('parlay-selector-container').classList.remove('hidden');
+                setSlipMode('single');
+            }
             document.getElementById('form-date').valueAsDate = new Date();
+        }
+
+        function setSlipMode(mode) {
+            currentSlipMode = mode;
+            const singleBtn = document.getElementById('btn-type-single');
+            const parlayBtn = document.getElementById('btn-type-parlay');
+            const addLegBtn = document.getElementById('btn-add-leg');
+            const wrapper = document.getElementById('legs-wrapper');
+
+            wrapper.innerHTML = '';
+
+            if (mode === 'single') {
+                singleBtn.className = "text-xs px-3 py-1 bg-white text-black font-bold uppercase tracking-wider cursor-pointer";
+                parlayBtn.className = "text-xs px-3 py-1 border border-neutral-800 text-neutral-400 uppercase tracking-wider cursor-pointer";
+                addLegBtn.classList.add('hidden');
+                appendLegInputs();
+            } else {
+                parlayBtn.className = "text-xs px-3 py-1 bg-white text-black font-bold uppercase tracking-wider cursor-pointer";
+                singleBtn.className = "text-xs px-3 py-1 border border-neutral-800 text-neutral-400 uppercase tracking-wider cursor-pointer";
+                addLegBtn.classList.remove('hidden');
+                appendLegInputs();
+                appendLegInputs(); // Parlay defaults with two blank nodes
+            }
+        }
+
+        function appendLegInputs(valSelection = '', valOddsA = '', valOddsB = '') {
+            const wrapper = document.getElementById('legs-wrapper');
+            const legIndex = wrapper.children.length;
+
+            const htmlNode = document.createElement('div');
+            htmlNode.className = "p-3 border border-neutral-900 bg-neutral-950/60 space-y-3 position-relative relative";
+            htmlNode.innerHTML = `
+                ${legIndex > 1 && currentSlipMode === 'parlay' ? `<button type="button" onclick="this.parentElement.remove()" class="absolute top-1 right-2 text-neutral-600 hover:text-white text-xs cursor-pointer">×</button>` : ''}
+                <div>
+                    <label class="block text-[10px] text-neutral-500 uppercase mb-1">Selection / Matchup (Leg #${legIndex + 1})</label>
+                    <input type="text" name="leg-selection" required value="${valSelection}" placeholder="Fighter A vs Fighter B" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Odds Fighter A</label>
+                        <input type="text" name="leg-oddsa" placeholder="-150 or +120" value="${valOddsA}" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Odds Fighter B</label>
+                        <input type="text" name="leg-oddsb" placeholder="+130 or -110" value="${valOddsB}" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
+                </div>
+            `;
+            wrapper.appendChild(htmlNode);
+        }
+
+        function triggerEditTicket(id) {
+            const ticket = ledger.find(s => s.id === id);
+            if (!ticket) return;
+
+            toggleModal(true);
+            document.getElementById('parlay-selector-container').classList.add('hidden');
+            document.getElementById('modal-title').innerText = "Modify Ledger Entry Parameters";
+            document.getElementById('btn-submit-slip').innerText = "Update Ledger System File";
+
+            document.getElementById('form-edit-id').value = ticket.id;
+            document.getElementById('form-event').value = ticket.event;
+            document.getElementById('form-date').value = ticket.date;
+            document.getElementById('form-type').value = ticket.type;
+            document.getElementById('form-risk').value = ticket.risk;
+            document.getElementById('form-profit').value = ticket.profit;
+
+            currentSlipMode = (ticket.legs && ticket.legs.length > 1) ? 'parlay' : 'single';
+            const wrapper = document.getElementById('legs-wrapper');
+            wrapper.innerHTML = '';
+
+            if (ticket.legs && ticket.legs.length > 0) {
+                ticket.legs.forEach(leg => {
+                    appendLegInputs(leg.selection, leg.oddsA || '', leg.oddsB || '');
+                });
+            } else {
+                appendLegInputs(ticket.selection, '', '');
+            }
         }
 
         function switchTab(targetTab) {
@@ -169,17 +265,47 @@
 
         function saveNewSlip(e) {
             e.preventDefault();
-            const slip = {
-                id: Date.now().toString(),
-                event: document.getElementById('form-event').value,
-                date: document.getElementById('form-date').value,
-                selection: document.getElementById('form-selection').value,
-                type: document.getElementById('form-type').value,
-                risk: parseFloat(document.getElementById('form-risk').value),
-                profit: parseFloat(document.getElementById('form-profit').value),
-                status: 'pending' // pending, win, loss
-            };
-            ledger.push(slip);
+            const editId = document.getElementById('form-edit-id').value;
+
+            const wrapper = document.getElementById('legs-wrapper');
+            const legBlocks = wrapper.children;
+            const legsData = [];
+
+            for (let i = 0; i < legBlocks.length; i++) {
+                const selectionVal = legBlocks[i].querySelector('input[name="leg-selection"]').value;
+                const oddsAVal = legBlocks[i].querySelector('input[name="leg-oddsa"]').value;
+                const oddsBVal = legBlocks[i].querySelector('input[name="leg-oddsb"]').value;
+                legsData.push({ selection: selectionVal, oddsA: oddsAVal, oddsB: oddsBVal });
+            }
+
+            const primarySelectionString = legsData.map(l => l.selection).join(' + ');
+
+            if (editId) {
+                const index = ledger.findIndex(s => s.id === editId);
+                if (index !== -1) {
+                    ledger[index].event = document.getElementById('form-event').value;
+                    ledger[index].date = document.getElementById('form-date').value;
+                    ledger[index].selection = primarySelectionString;
+                    ledger[index].type = document.getElementById('form-type').value;
+                    ledger[index].risk = parseFloat(document.getElementById('form-risk').value);
+                    ledger[index].profit = parseFloat(document.getElementById('form-profit').value);
+                    ledger[index].legs = legsData;
+                }
+            } else {
+                const slip = {
+                    id: Date.now().toString(),
+                    event: document.getElementById('form-event').value,
+                    date: document.getElementById('form-date').value,
+                    selection: primarySelectionString,
+                    type: document.getElementById('form-type').value,
+                    risk: parseFloat(document.getElementById('form-risk').value),
+                    profit: parseFloat(document.getElementById('form-profit').value),
+                    status: 'pending',
+                    legs: legsData
+                };
+                ledger.push(slip);
+            }
+
             commitToBrowserStorage();
             toggleModal(false);
             renderLedgerDisplay();
@@ -221,15 +347,29 @@
                 if(slip.status === 'win') statusClass = 'ticket-win';
                 if(slip.status === 'loss') statusClass = 'ticket-loss';
 
+                let legsMetaMarkup = '';
+                if (slip.legs && slip.legs.length > 0) {
+                    legsMetaMarkup = `<div class="mt-2 space-y-1 pl-2 border-l border-neutral-800">`;
+                    slip.legs.forEach(leg => {
+                        let oddsSub = '';
+                        if (leg.oddsA || leg.oddsB) {
+                            oddsSub = `<span class="text-[10px] text-neutral-500">(${leg.oddsA ? 'A: ' + leg.oddsA : ''}${leg.oddsA && leg.oddsB ? ' / ' : ''}${leg.oddsB ? 'B: ' + leg.oddsB : ''})</span>`;
+                        }
+                        legsMetaMarkup += `<p class="text-xs text-neutral-300 font-medium">${leg.selection} ${oddsSub}</p>`;
+                    });
+                    legsMetaMarkup += `</div>`;
+                }
+
                 const htmlCard = `
                     <div class="${statusClass} p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-all">
-                        <div class="space-y-1">
+                        <div class="space-y-1 w-full md:w-auto">
                             <div class="flex items-center space-x-3">
                                 <span class="text-xs uppercase bg-neutral-800 text-neutral-400 px-2 py-0.5 tracking-wider font-semibold">${slip.event}</span>
                                 <span class="text-xs text-neutral-500">${slip.date}</span>
                             </div>
-                            <h4 class="text-white font-bold text-base pt-1">${slip.selection}</h4>
-                            <p class="text-xs text-neutral-400 uppercase tracking-wide">Market Style: <span class="text-white">${slip.type}</span></p>
+                            <h4 class="text-white font-bold text-base pt-1 ${slip.legs && slip.legs.length > 1 ? 'text-sm text-neutral-400 font-semibold' : ''}">${slip.selection}</h4>
+                            ${legsMetaMarkup}
+                            <p class="text-xs text-neutral-400 uppercase tracking-wide pt-1">Market Style: <span class="text-white">${slip.type}</span></p>
                         </div>
                         
                         <div class="flex md:flex-col justify-between w-full md:w-auto items-end gap-2 border-t md:border-none border-neutral-800 pt-3 md:pt-0">
@@ -240,14 +380,15 @@
                                 <span class="text-sm font-bold text-white">$${slip.profit.toFixed(2)}</span>
                             </div>
                             
-                            <div class="flex space-x-2 mt-1">
+                            <div class="flex space-x-2 mt-1 items-center">
                                 ${slip.status === 'pending' ? `
                                     <button onclick="settleTicket('${slip.id}', 'win')" class="px-3 py-1 bg-emerald-950/50 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 text-xs font-bold uppercase transition-colors cursor-pointer">W</button>
                                     <button onclick="settleTicket('${slip.id}', 'loss')" class="px-3 py-1 bg-rose-950/50 hover:bg-rose-900 border border-rose-800 text-rose-400 text-xs font-bold uppercase transition-colors cursor-pointer">L</button>
                                 ` : `
                                     <button onclick="settleTicket('${slip.id}', 'pending')" class="text-xs text-neutral-500 hover:text-white uppercase tracking-wider underline transition-colors cursor-pointer">Reopen</button>
                                 `}
-                                <button onclick="deleteTicket('${slip.id}')" class="text-xs text-neutral-600 hover:text-rose-500 pl-2 transition-colors cursor-pointer">Wipe</button>
+                                <button onclick="triggerEditTicket('${slip.id}')" class="text-xs text-neutral-400 hover:text-white uppercase tracking-wider underline pl-1 transition-colors cursor-pointer">Correction</button>
+                                <button onclick="deleteTicket('${slip.id}')" class="text-xs text-neutral-600 hover:text-rose-500 pl-1 transition-colors cursor-pointer">Wipe</button>
                             </div>
                         </div>
                     </div>
