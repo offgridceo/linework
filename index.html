@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LINEWORK // Betting Ledger</title>
+    <!-- Tailwind CSS for sleek layout control -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        body {
+            background-color: #0a0a0a;
+            color: #eaeaea;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        .tab-btn.active {
+            border-bottom: 2px solid #eaeaea;
+            color: #ffffff;
+        }
+        .ticket-pending { border: 1px solid #262626; background-color: #111111; }
+        .ticket-win { border: 1px solid #14532d; background-color: rgba(20, 83, 45, 0.25); }
+        .ticket-loss { border: 1px solid #7f1d1d; background-color: rgba(127, 29, 29, 0.25); }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen flex flex-col items-center">
+
+    <!-- HEADER & TITLE -->
+    <header class="w-full max-w-4xl text-center mb-8">
+        <h1 class="text-3xl font-black tracking-widest text-white mb-2">LINEWORK</h1>
+        <p class="text-xs text-neutral-500 uppercase tracking-widest">Sharp Action Performance Ledger</p>
+    </header>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="w-full max-w-4xl flex justify-between border-b border-neutral-800 mb-6 text-sm">
+        <div class="flex space-x-6">
+            <button onclick="switchTab('open')" id="tab-open" class="tab-btn active pb-2 uppercase tracking-wider text-neutral-400 focus:outline-none">Open Action</button>
+            <button onclick="switchTab('settled')" id="tab-settled" class="tab-btn pb-2 uppercase tracking-wider text-neutral-400 focus:outline-none">Settled Tickets</button>
+            <button onclick="switchTab('ledger')" id="tab-ledger" class="tab-btn pb-2 uppercase tracking-wider text-neutral-400 focus:outline-none">The Ledger</button>
+        </div>
+        <!-- ADD TICKET TRIGGER -->
+        <button onclick="toggleModal(true)" class="pb-2 text-white font-bold hover:text-neutral-400 transition-colors uppercase tracking-wider cursor-pointer">+ New Slip</button>
+    </nav>
+
+    <!-- MAIN DISPLAY CONTENT PANEL -->
+    <main class="w-full max-w-4xl flex-grow">
+        <!-- OPEN ACTION TAB -->
+        <section id="content-open" class="space-y-4"></section>
+
+        <!-- SETTLED TICKETS TAB -->
+        <section id="content-settled" class="space-y-4 hidden"></section>
+
+        <!-- THE LEDGER (STATS) TAB -->
+        <section id="content-ledger" class="hidden">
+            <!-- Summary Metrics Rows -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                <div class="border border-neutral-800 p-4 bg-neutral-900/40">
+                    <div class="text-xs text-neutral-500 uppercase">Total Handle (Risked)</div>
+                    <div id="stat-handle" class="text-xl font-bold text-white mt-1">$0.00</div>
+                </div>
+                <div class="border border-neutral-800 p-4 bg-neutral-900/40">
+                    <div class="text-xs text-neutral-500 uppercase">Net Profit/Loss</div>
+                    <div id="stat-yield" class="text-xl font-bold mt-1">$0.00</div>
+                </div>
+                <div class="border border-neutral-800 p-4 bg-neutral-900/40">
+                    <div class="text-xs text-neutral-500 uppercase">Win / Loss Record</div>
+                    <div id="stat-record" class="text-xl font-bold text-white mt-1">0 - 0</div>
+                </div>
+                <div class="border border-neutral-800 p-4 bg-neutral-900/40">
+                    <div class="text-xs text-neutral-500 uppercase">Win Efficiency</div>
+                    <div id="stat-pct" class="text-xl font-bold text-white mt-1">0.0%</div>
+                </div>
+            </div>
+
+            <!-- Interval Volume Split (Weekly / Monthly Layout) -->
+            <div class="border border-neutral-800 p-6 bg-neutral-900/20 mb-8">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-400">Timeframe Volatility Breakdowns</h3>
+                    <div class="flex space-x-2 text-xs">
+                        <button id="btn-view-week" onclick="toggleTimeframe('week')" class="px-3 py-1 bg-neutral-800 text-white font-bold">Weekly</button>
+                        <button id="btn-view-month" onclick="toggleTimeframe('month')" class="px-3 py-1 border border-neutral-800 text-neutral-400">Monthly</button>
+                    </div>
+                </div>
+                <div id="timeframe-container" class="space-y-3 text-sm">
+                    <!-- Dynamic timeline lists inject here -->
+                </div>
+            </div>
+
+            <!-- Lifetime System Fail-Safe Tools -->
+            <div class="border border-neutral-800 p-4 flex flex-col md:flex-row justify-between items-center gap-4 text-xs">
+                <p class="text-neutral-500">Local Ledger Engine active. Generate backups to safely preserve 100+ years of historical data cross-platform.</p>
+                <div class="flex space-x-3 w-full md:w-auto justify-end">
+                    <button onclick="exportLedgerData()" class="px-4 py-2 border border-neutral-700 hover:border-white text-white uppercase tracking-wider cursor-pointer">Export Ledger</button>
+                    <label class="px-4 py-2 border border-neutral-700 hover:border-white text-white uppercase tracking-wider cursor-pointer text-center">
+                        Import Ledger
+                        <input type="file" id="import-file" class="hidden" onchange="importLedgerData(event)">
+                    </label>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- DATA INPUT SLIP TEMPLATE (MODAL OVERLAY) -->
+    <div id="input-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-[#111111] border border-neutral-800 w-full max-w-lg p-6 flex flex-col">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-sm font-bold uppercase tracking-widest text-white">Log New Action Slip</h2>
+                <button onclick="toggleModal(false)" class="text-neutral-500 hover:text-white text-lg focus:outline-none cursor-pointer">×</button>
+            </div>
+            
+            <form id="slip-form" onsubmit="saveNewSlip(event)" class="space-y-4 text-sm">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">Event / Card Name</label>
+                        <input type="text" id="form-event" required placeholder="UFC 305 or Blackjack" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">Date</label>
+                        <input type="date" id="form-date" required class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-neutral-500 uppercase mb-1">Selection / Matchup</label>
+                    <input type="text" id="form-selection" required placeholder="Fighter A vs Fighter B / Custom Action" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                </div>
+
+                <div class="grid grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">Bet Type</label>
+                        <input type="text" id="form-type" required placeholder="ML, Prop, Table" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">Risk Amount ($)</label>
+                        <input type="number" step="any" id="form-risk" required placeholder="0.00" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">To Win Profit ($)</label>
+                        <input type="number" step="any" id="form-profit" required placeholder="Expected Net" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full bg-white text-black font-bold uppercase tracking-wider py-3 mt-4 hover:bg-neutral-200 transition-colors cursor-pointer">Submit Slip to Ledger</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- CORE BUSINESS LOGIC & LEDGER MATH STRATEGY ENGINE -->
+    <script>
+        let ledger = JSON.parse(localStorage.getItem('linework_ledger')) || [];
+        let currentTimeframeView = 'week';
+
+        // Initialize App UI States
+        document.getElementById('form-date').valueAsDate = new Date();
+        renderLedgerDisplay();
+
+        function toggleModal(show) {
+            const modal = document.getElementById('input-modal');
+            modal.classList.toggle('hidden', !show);
+            if(show) document.getElementById('slip-form').reset();
+            document.getElementById('form-date').valueAsDate = new Date();
+        }
+
+        function switchTab(targetTab) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            ['open', 'settled', 'ledger'].forEach(tab => document.getElementById(`content-${tab}`).classList.add('hidden'));
+            
+            document.getElementById(`tab-${targetTab}`).classList.add('active');
+            document.getElementById(`content-${targetTab}`).classList.remove('hidden');
+        }
+
+        function saveNewSlip(e) {
+            e.preventDefault();
+            const slip = {
+                id: Date.now().toString(),
+                event: document.getElementById('form-event').value,
+                date: document.getElementById('form-date').value,
+                selection: document.getElementById('form-selection').value,
+                type: document.getElementById('form-type').value,
+                risk: parseFloat(document.getElementById('form-risk').value),
+                profit: parseFloat(document.getElementById('form-profit').value),
+                status: 'pending' // pending, win, loss
+            };
+            ledger.push(slip);
+            commitToBrowserStorage();
+            toggleModal(false);
+            renderLedgerDisplay();
+        }
+
+        function settleTicket(id, outcome) {
+            const index = ledger.findIndex(s => s.id === id);
+            if (index !== -1) {
+                ledger[index].status = outcome;
+                commitToBrowserStorage();
+                renderLedgerDisplay();
+            }
+        }
+
+        function deleteTicket(id) {
+            if(confirm("Permanently wipe this slip configuration from active tracking?")) {
+                ledger = ledger.filter(s => s.id !== id);
+                commitToBrowserStorage();
+                renderLedgerDisplay();
+            }
+        }
+
+        function commitToBrowserStorage() {
+            localStorage.setItem('linework_ledger', JSON.stringify(ledger));
+        }
+
+        function renderLedgerDisplay() {
+            const openContainer = document.getElementById('content-open');
+            const settledContainer = document.getElementById('content-settled');
+            
+            openContainer.innerHTML = '';
+            settledContainer.innerHTML = '';
+
+            // Sort newest date inputs first
+            const sortedLedger = [...ledger].sort((a,b) => new Date(b.date) - new Date(a.date));
+
+            sortedLedger.forEach(slip => {
+                let statusClass = 'ticket-pending';
+                if(slip.status === 'win') statusClass = 'ticket-win';
+                if(slip.status === 'loss') statusClass = 'ticket-loss';
+
+                const htmlCard = `
+                    <div class="${statusClass} p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-all">
+                        <div class="space-y-1">
+                            <div class="flex items-center space-x-3">
+                                <span class="text-xs uppercase bg-neutral-800 text-neutral-400 px-2 py-0.5 tracking-wider font-semibold">${slip.event}</span>
+                                <span class="text-xs text-neutral-500">${slip.date}</span>
+                            </div>
+                            <h4 class="text-white font-bold text-base pt-1">${slip.selection}</h4>
+                            <p class="text-xs text-neutral-400 uppercase tracking-wide">Market Style: <span class="text-white">${slip.type}</span></p>
+                        </div>
+                        
+                        <div class="flex md:flex-col justify-between w-full md:w-auto items-end gap-2 border-t md:border-none border-neutral-800 pt-3 md:pt-0">
+                            <div class="text-right">
+                                <span class="text-xs text-neutral-500 block uppercase">Risk / To Win</span>
+                                <span class="text-sm font-bold text-white">$${slip.risk.toFixed(2)}</span> 
+                                <span class="text-xs text-neutral-400">→</span> 
+                                <span class="text-sm font-bold text-white">$${slip.profit.toFixed(2)}</span>
+                            </div>
+                            
+                            <div class="flex space-x-2 mt-1">
+                                ${slip.status === 'pending' ? `
+                                    <button onclick="settleTicket('${slip.id}', 'win')" class="px-3 py-1 bg-emerald-950/50 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 text-xs font-bold uppercase transition-colors cursor-pointer">W</button>
+                                    <button onclick="settleTicket('${slip.id}', 'loss')" class="px-3 py-1 bg-rose-950/50 hover:bg-rose-900 border border-rose-800 text-rose-400 text-xs font-bold uppercase transition-colors cursor-pointer">L</button>
+                                ` : `
+                                    <button onclick="settleTicket('${slip.id}', 'pending')" class="text-xs text-neutral-500 hover:text-white uppercase tracking-wider underline transition-colors cursor-pointer">Reopen</button>
+                                `}
+                                <button onclick="deleteTicket('${slip.id}')" class="text-xs text-neutral-600 hover:text-rose-500 pl-2 transition-colors cursor-pointer">Wipe</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                if(slip.status === 'pending') {
+                    openContainer.innerHTML += htmlCard;
+                } else {
+                    settledContainer.innerHTML += htmlCard;
+                }
+            });
+
+            if(openContainer.innerHTML === '') openContainer.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider text-center py-12">No exposure running. All positions clear.</p>`;
+            if(settledContainer.innerHTML === '') settledContainer.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider text-center py-12">No settled files logged inside standard database.</p>`;
+
+            calculateStatsMetrics();
+        }
+
+        function calculateStatsMetrics() {
+            let handle = 0;
+            let netYield = 0;
+            let wins = 0;
+            let losses = 0;
+
+            ledger.forEach(slip => {
+                if(slip.status !== 'pending') {
+                    handle += slip.risk;
+                    if(slip.status === 'win') {
+                        wins++;
+                        netYield += slip.profit;
+                    } else if(slip.status === 'loss') {
+                        losses++;
+                        netYield -= slip.risk;
+                    }
+                }
+            });
+
+            const totalSettled = wins + losses;
+            const winPct = totalSettled > 0 ? ((wins / totalSettled) * 100).toFixed(1) : '0.0';
+
+            // DOM UI Injection
+            document.getElementById('stat-handle').innerText = `$${handle.toFixed(2)}`;
+            
+            const yieldEl = document.getElementById('stat-yield');
+            yieldEl.innerText = `${netYield >= 0 ? '+' : ''}$${netYield.toFixed(2)}`;
+            yieldEl.className = `text-xl font-bold mt-1 ${netYield >= 0 ? 'text-emerald-400' : 'text-rose-500'}`;
+
+            document.getElementById('stat-record').innerText = `${wins} - ${losses}`;
+            document.getElementById('stat-pct').innerText = `${winPct}%`;
+
+            renderIntervalAnalysis();
+        }
+
+        function toggleTimeframe(frame) {
+            currentTimeframeView = frame;
+            document.getElementById('btn-view-week').className = frame === 'week' ? 'px-3 py-1 bg-neutral-800 text-white font-bold' : 'px-3 py-1 border border-neutral-800 text-neutral-400';
+            document.getElementById('btn-view-month').className = frame === 'month' ? 'px-3 py-1 bg-neutral-800 text-white font-bold' : 'px-3 py-1 border border-neutral-800 text-neutral-400';
+            renderIntervalAnalysis();
+        }
+
+        function renderIntervalAnalysis() {
+            const container = document.getElementById('timeframe-container');
+            container.innerHTML = '';
+
+            // Grouping allocations
+            const groups = {};
+
+            ledger.forEach(slip => {
+                if(slip.status === 'pending') return;
+                
+                const d = new Date(slip.date);
+                let key = '';
+
+                if(currentTimeframeView === 'month') {
+                    key = d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+                } else {
+                    // Group cleanly by historical Year-Week indexing sequence
+                    const firstDayOfYear = new Date(d.getFullYear(), 0, 1);
+                    const pastDaysOfYear = (d - firstDayOfYear) / 86400000;
+                    const weekNum = Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7);
+                    key = `Year ${d.getFullYear()} / Wk ${weekNum}`;
+                }
+
+                if(!groups[key]) {
+                    groups[key] = { net: 0, wins: 0, losses: 0, handle: 0 };
+                }
+
+                groups[key].handle += slip.risk;
+                if(slip.status === 'win') {
+                    groups[key].wins++;
+                    groups[key].net += slip.profit;
+                } else {
+                    groups[key].losses++;
+                    groups[key].net -= slip.risk;
+                }
+            });
+
+            const keys = Object.keys(groups).sort((a,b) => b.localeCompare(a)); // Visual tracking priority order
+
+            if(keys.length === 0) {
+                container.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider py-4">Awaiting closed data allocations to render timeframe index graphs.</p>`;
+                return;
+            }
+
+            keys.forEach(k => {
+                const data = groups[k];
+                const netDisplay = `${data.net >= 0 ? '+' : ''}$${data.net.toFixed(2)}`;
+                const colorClass = data.net >= 0 ? 'text-emerald-400' : 'text-rose-500';
+
+                container.innerHTML += `
+                    <div class="flex justify-between items-center border-b border-neutral-900 pb-2">
+                        <div>
+                            <span class="text-white font-bold block">${k}</span>
+                            <span class="text-xs text-neutral-500 uppercase tracking-wider">Volume Risked: $${data.handle.toFixed(2)} | Record: ${data.wins}W-${data.losses}L</span>
+                        </div>
+                        <span class="font-mono font-bold ${colorClass}">${netDisplay}</span>
+                    </div>
+                `;
+            });
+        }
+
+        // LIFETIME REPO RECOVERY SYSTEMS (EXPORT / IMPORT SYSTEM)
+        function exportLedgerData() {
+            if(ledger.length === 0) {
+                alert("The local ledger array engine is empty. Initialize entries before building hardcopy file transfers.");
+                return;
+            }
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(ledger));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `linework_ledger_backup_${new Date().toISOString().slice(0,10)}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function importLedgerData(event) {
+            const fileReader = new FileReader();
+            fileReader.onload = function(e) {
+                try {
+                    const parsedData = JSON.parse(e.target.result);
+                    if(Array.isArray(parsedData)) {
+                        if(confirm("Confirm overwrite? This action will overwrite your current browser data parameters with this backup file.")) {
+                            ledger = parsedData;
+                            commitToBrowserStorage();
+                            renderLedgerDisplay();
+                            alert("Database recovery completed safely. System structural loops fully refreshed.");
+                        }
+                    } else {
+                        alert("Malformed data model configuration detected. Critical parsing initialization failed.");
+                    }
+                } catch(err) {
+                    alert("Critical operational error parsing database records.");
+                }
+            };
+            fileReader.readAsText(event.target.files[0]);
+        }
+    </script>
+</body>
+</html>
