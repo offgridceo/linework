@@ -128,4 +128,539 @@
                         <input type="text" id="form-type" required placeholder="ML, Prop, Table" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
                     </div>
                     <div>
-                        <label class="block text-xs text-neutral
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">Risk Amount ($)</label>
+                        <input type="number" step="any" id="form-risk" required placeholder="0.00" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-neutral-500 uppercase mb-1">To Win Profit ($)</label>
+                        <input type="number" step="any" id="form-profit" required placeholder="Expected Net" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                    </div>
+                </div>
+
+                <button type="submit" id="btn-submit-slip" class="w-full bg-white text-black font-bold uppercase tracking-wider py-3 mt-4 hover:bg-neutral-200 transition-colors cursor-pointer">Submit Slip to Ledger</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="note-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-[#111111] border border-neutral-800 w-full max-w-lg p-6 flex flex-col">
+            <div class="flex justify-between items-center mb-6">
+                <h2 id="note-modal-title" class="text-sm font-bold uppercase tracking-widest text-white">Draft Tactical Note</h2>
+                <button onclick="toggleNoteModal(false)" class="text-neutral-500 hover:text-white text-lg focus:outline-none cursor-pointer">×</button>
+            </div>
+            
+            <form id="note-form" onsubmit="saveNoteEntry(event)" class="space-y-4 text-sm">
+                <input type="hidden" id="form-note-id">
+                <div>
+                    <label class="block text-xs text-neutral-500 uppercase mb-1">Note Title / Subject</label>
+                    <input type="text" id="form-note-title" required placeholder="UFC 309 Breakdown, Parlay Ideas..." class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500">
+                </div>
+                <div>
+                    <label class="block text-xs text-neutral-500 uppercase mb-1">Observations & Strategy Notes</label>
+                    <textarea id="form-note-body" required rows="6" placeholder="Analyze lines, fight tape trends, or table layout notes..." class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white focus:outline-none focus:border-neutral-500 font-mono resize-none"></textarea>
+                </div>
+                <button type="submit" id="btn-submit-note" class="w-full bg-white text-black font-bold uppercase tracking-wider py-3 mt-4 hover:bg-neutral-200 transition-colors cursor-pointer">Commit Note to Storage</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let ledger = JSON.parse(localStorage.getItem('linework_ledger')) || [];
+        let notesCollection = JSON.parse(localStorage.getItem('linework_notes')) || [];
+        let currentTimeframeView = 'week';
+        let currentSlipMode = 'single';
+
+        // Initialize App UI States
+        document.getElementById('form-date').valueAsDate = new Date();
+        renderLedgerDisplay();
+        renderNotesDisplay();
+
+        function toggleModal(show) {
+            const modal = document.getElementById('input-modal');
+            modal.classList.toggle('hidden', !show);
+            if(show) {
+                document.getElementById('slip-form').reset();
+                document.getElementById('form-edit-id').value = '';
+                document.getElementById('modal-title').innerText = "Log New Action Slip";
+                document.getElementById('btn-submit-slip').innerText = "Submit Slip to Ledger";
+                document.getElementById('parlay-selector-container').classList.remove('hidden');
+                setSlipMode('single');
+            }
+            document.getElementById('form-date').valueAsDate = new Date();
+        }
+
+        function toggleNoteModal(show) {
+            const modal = document.getElementById('note-modal');
+            modal.classList.toggle('hidden', !show);
+            if(show) {
+                document.getElementById('note-form').reset();
+                document.getElementById('form-note-id').value = '';
+                document.getElementById('note-modal-title').innerText = "Draft Tactical Note";
+                document.getElementById('btn-submit-note').innerText = "Commit Note to Storage";
+            }
+        }
+
+        function setSlipMode(mode) {
+            currentSlipMode = mode;
+            const singleBtn = document.getElementById('btn-type-single');
+            const parlayBtn = document.getElementById('btn-type-parlay');
+            const addLegBtn = document.getElementById('btn-add-leg');
+            const wrapper = document.getElementById('legs-wrapper');
+
+            wrapper.innerHTML = '';
+
+            if (mode === 'single') {
+                singleBtn.className = "text-xs px-3 py-1 bg-white text-black font-bold uppercase tracking-wider cursor-pointer";
+                parlayBtn.className = "text-xs px-3 py-1 border border-neutral-800 text-neutral-400 uppercase tracking-wider cursor-pointer";
+                addLegBtn.classList.add('hidden');
+                appendLegInputs();
+            } else {
+                parlayBtn.className = "text-xs px-3 py-1 bg-white text-black font-bold uppercase tracking-wider cursor-pointer";
+                singleBtn.className = "text-xs px-3 py-1 border border-neutral-800 text-neutral-400 uppercase tracking-wider cursor-pointer";
+                addLegBtn.classList.remove('hidden');
+                appendLegInputs();
+                appendLegInputs(); // Parlay defaults with two blank nodes
+            }
+        }
+
+        function appendLegInputs(valSelection = '', valOddsA = '', valOddsB = '') {
+            const wrapper = document.getElementById('legs-wrapper');
+            const legIndex = wrapper.children.length;
+
+            const htmlNode = document.createElement('div');
+            htmlNode.className = "p-3 border border-neutral-900 bg-neutral-950/60 space-y-3 position-relative relative";
+            htmlNode.innerHTML = `
+                ${legIndex > 1 && currentSlipMode === 'parlay' ? `<button type="button" onclick="this.parentElement.remove()" class="absolute top-1 right-2 text-neutral-600 hover:text-white text-xs cursor-pointer">×</button>` : ''}
+                <div>
+                    <label class="block text-[10px] text-neutral-500 uppercase mb-1">Selection / Matchup (Leg #${legIndex + 1})</label>
+                    <input type="text" name="leg-selection" required value="${valSelection}" placeholder="Fighter A vs Fighter B" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Odds Fighter A</label>
+                        <input type="text" name="leg-oddsa" placeholder="-150 or +120" value="${valOddsA}" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Odds Fighter B</label>
+                        <input type="text" name="leg-oddsb" placeholder="+130 or -110" value="${valOddsB}" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
+                </div>
+            `;
+            wrapper.appendChild(htmlNode);
+        }
+
+        function triggerEditTicket(id) {
+            const ticket = ledger.find(s => s.id === id);
+            if (!ticket) return;
+
+            toggleModal(true);
+            document.getElementById('parlay-selector-container').classList.add('hidden');
+            document.getElementById('modal-title').innerText = "Modify Ledger Entry Parameters";
+            document.getElementById('btn-submit-slip').innerText = "Update Ledger System File";
+
+            document.getElementById('form-edit-id').value = ticket.id;
+            document.getElementById('form-event').value = ticket.event;
+            document.getElementById('form-date').value = ticket.date;
+            document.getElementById('form-type').value = ticket.type;
+            document.getElementById('form-risk').value = ticket.risk;
+            document.getElementById('form-profit').value = ticket.profit;
+
+            currentSlipMode = (ticket.legs && ticket.legs.length > 1) ? 'parlay' : 'single';
+            const wrapper = document.getElementById('legs-wrapper');
+            wrapper.innerHTML = '';
+
+            if (ticket.legs && ticket.legs.length > 0) {
+                ticket.legs.forEach(leg => {
+                    appendLegInputs(leg.selection, leg.oddsA || '', leg.oddsB || '');
+                });
+            } else {
+                appendLegInputs(ticket.selection, '', '');
+            }
+        }
+
+        function switchTab(targetTab) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            ['open', 'settled', 'ledger', 'notes'].forEach(tab => document.getElementById(`content-${tab}`).classList.add('hidden'));
+            
+            document.getElementById(`tab-${targetTab}`).classList.add('active');
+            document.getElementById(`content-${targetTab}`).classList.remove('hidden');
+        }
+
+        function saveNewSlip(e) {
+            e.preventDefault();
+            const editId = document.getElementById('form-edit-id').value;
+
+            const wrapper = document.getElementById('legs-wrapper');
+            const legBlocks = wrapper.children;
+            const legsData = [];
+
+            for (let i = 0; i < legBlocks.length; i++) {
+                const selectionVal = legBlocks[i].querySelector('input[name="leg-selection"]').value;
+                const oddsAVal = legBlocks[i].querySelector('input[name="leg-oddsa"]').value;
+                const oddsBVal = legBlocks[i].querySelector('input[name="leg-oddsb"]').value;
+                legsData.push({ selection: selectionVal, oddsA: oddsAVal, oddsB: oddsBVal });
+            }
+
+            const primarySelectionString = legsData.map(l => l.selection).join(' + ');
+
+            if (editId) {
+                const index = ledger.findIndex(s => s.id === editId);
+                if (index !== -1) {
+                    ledger[index].event = document.getElementById('form-event').value;
+                    ledger[index].date = document.getElementById('form-date').value;
+                    ledger[index].selection = primarySelectionString;
+                    ledger[index].type = document.getElementById('form-type').value;
+                    ledger[index].risk = parseFloat(document.getElementById('form-risk').value);
+                    ledger[index].profit = parseFloat(document.getElementById('form-profit').value);
+                    ledger[index].legs = legsData;
+                }
+            } else {
+                const slip = {
+                    id: Date.now().toString(),
+                    event: document.getElementById('form-event').value,
+                    date: document.getElementById('form-date').value,
+                    selection: primarySelectionString,
+                    type: document.getElementById('form-type').value,
+                    risk: parseFloat(document.getElementById('form-risk').value),
+                    profit: parseFloat(document.getElementById('form-profit').value),
+                    status: 'pending',
+                    legs: legsData
+                };
+                ledger.push(slip);
+            }
+
+            commitToBrowserStorage();
+            toggleModal(false);
+            renderLedgerDisplay();
+        }
+
+        function saveNoteEntry(e) {
+            e.preventDefault();
+            const noteId = document.getElementById('form-note-id').value;
+            const titleVal = document.getElementById('form-note-title').value;
+            const bodyVal = document.getElementById('form-note-body').value;
+
+            if (noteId) {
+                const index = notesCollection.findIndex(n => n.id === noteId);
+                if (index !== -1) {
+                    notesCollection[index].title = titleVal;
+                    notesCollection[index].body = bodyVal;
+                }
+            } else {
+                const newNote = {
+                    id: Date.now().toString(),
+                    title: titleVal,
+                    body: bodyVal,
+                    timestamp: new Date().toLocaleDateString()
+                };
+                notesCollection.push(newNote);
+            }
+
+            localStorage.setItem('linework_notes', JSON.stringify(notesCollection));
+            toggleNoteModal(false);
+            renderNotesDisplay();
+        }
+
+        function triggerEditNote(id) {
+            const note = notesCollection.find(n => n.id === id);
+            if (!note) return;
+
+            toggleNoteModal(true);
+            document.getElementById('note-modal-title').innerText = "Modify Strategic Note Content";
+            document.getElementById('btn-submit-note').innerText = "Update Note File";
+            document.getElementById('form-note-id').value = note.id;
+            document.getElementById('form-note-title').value = note.title;
+            document.getElementById('form-note-body').value = note.body;
+        }
+
+        function deleteNoteEntry(id) {
+            if (confirm("Permanently wipe this analytical text file from local notebook arrays?")) {
+                notesCollection = notesCollection.filter(n => n.id !== id);
+                localStorage.setItem('linework_notes', JSON.stringify(notesCollection));
+                renderNotesDisplay();
+            }
+        }
+
+        function renderNotesDisplay() {
+            const container = document.getElementById('content-notes');
+            container.innerHTML = '';
+
+            const sortedNotes = [...notesCollection].sort((a,b) => b.id.localeCompare(a.id));
+
+            sortedNotes.forEach(note => {
+                // Preserving raw text line breaks inside presentation layer cleanly
+                const formattedBody = note.body.replace(/\n/g, '<br>');
+                container.innerHTML += `
+                    <div class="ticket-pending p-5 flex flex-col justify-between border border-neutral-800 bg-neutral-900/10 space-y-3">
+                        <div class="flex justify-between items-start border-b border-neutral-900 pb-2">
+                            <div>
+                                <h3 class="text-white font-bold text-base">${note.title}</h3>
+                                <span class="text-[10px] text-neutral-500 uppercase tracking-widest">${note.timestamp}</span>
+                            </div>
+                            <div class="flex space-x-3">
+                                <button onclick="triggerEditNote('${note.id}')" class="text-xs text-neutral-400 hover:text-white uppercase tracking-wider underline transition-colors cursor-pointer">Edit</button>
+                                <button onclick="deleteNoteEntry('${note.id}')" class="text-xs text-neutral-600 hover:text-rose-500 transition-colors cursor-pointer">Wipe</button>
+                            </div>
+                        </div>
+                        <p class="text-xs text-neutral-300 leading-relaxed font-mono whitespace-pre-wrap">${formattedBody}</p>
+                    </div>
+                `;
+            });
+
+            if (container.innerHTML === '') {
+                container.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider text-center py-12">Notebook arrays empty. Log pre-fight breakdowns or gameplan strategy sets.</p>`;
+            }
+        }
+
+        function settleTicket(id, outcome) {
+            const index = ledger.findIndex(s => s.id === id);
+            if (index !== -1) {
+                ledger[index].status = outcome;
+                commitToBrowserStorage();
+                renderLedgerDisplay();
+            }
+        }
+
+        function deleteTicket(id) {
+            if(confirm("Permanently wipe this slip configuration from active tracking?")) {
+                ledger = ledger.filter(s => s.id !== id);
+                commitToBrowserStorage();
+                renderLedgerDisplay();
+            }
+        }
+
+        function commitToBrowserStorage() {
+            localStorage.setItem('linework_ledger', JSON.stringify(ledger));
+        }
+
+        function renderLedgerDisplay() {
+            const openContainer = document.getElementById('content-open');
+            const settledContainer = document.getElementById('content-settled');
+            
+            openContainer.innerHTML = '';
+            settledContainer.innerHTML = '';
+
+            // Sort newest date inputs first
+            const sortedLedger = [...ledger].sort((a,b) => new Date(b.date) - new Date(a.date));
+
+            sortedLedger.forEach(slip => {
+                let statusClass = 'ticket-pending';
+                if(slip.status === 'win') statusClass = 'ticket-win';
+                if(slip.status === 'loss') statusClass = 'ticket-loss';
+
+                let legsMetaMarkup = '';
+                if (slip.legs && slip.legs.length > 0) {
+                    legsMetaMarkup = `<div class="mt-2 space-y-1 pl-2 border-l border-neutral-800">`;
+                    slip.legs.forEach(leg => {
+                        let oddsSub = '';
+                        if (leg.oddsA || leg.oddsB) {
+                            oddsSub = `<span class="text-[10px] text-neutral-500">(${leg.oddsA ? 'A: ' + leg.oddsA : ''}${leg.oddsA && leg.oddsB ? ' / ' : ''}${leg.oddsB ? 'B: ' + leg.oddsB : ''})</span>`;
+                        }
+                        legsMetaMarkup += `<p class="text-xs text-neutral-300 font-medium">${leg.selection} ${oddsSub}</p>`;
+                    });
+                    legsMetaMarkup += `</div>`;
+                }
+
+                const htmlCard = `
+                    <div class="${statusClass} p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-all">
+                        <div class="space-y-1 w-full md:w-auto">
+                            <div class="flex items-center space-x-3">
+                                <span class="text-xs uppercase bg-neutral-800 text-neutral-400 px-2 py-0.5 tracking-wider font-semibold">${slip.event}</span>
+                                <span class="text-xs text-neutral-500">${slip.date}</span>
+                            </div>
+                            <h4 class="text-white font-bold text-base pt-1 ${slip.legs && slip.legs.length > 1 ? 'text-sm text-neutral-400 font-semibold' : ''}">${slip.selection}</h4>
+                            ${legsMetaMarkup}
+                            <p class="text-xs text-neutral-400 uppercase tracking-wide pt-1">Market Style: <span class="text-white">${slip.type}</span></p>
+                        </div>
+                        
+                        <div class="flex md:flex-col justify-between w-full md:w-auto items-end gap-2 border-t md:border-none border-neutral-800 pt-3 md:pt-0">
+                            <div class="text-right">
+                                <span class="text-xs text-neutral-500 block uppercase">Risk / To Win</span>
+                                <span class="text-sm font-bold text-white">$${slip.risk.toFixed(2)}</span> 
+                                <span class="text-xs text-neutral-400">→</span> 
+                                <span class="text-sm font-bold text-white">$${slip.profit.toFixed(2)}</span>
+                            </div>
+                            
+                            <div class="flex space-x-2 mt-1 items-center">
+                                ${slip.status === 'pending' ? `
+                                    <button onclick="settleTicket('${slip.id}', 'win')" class="px-3 py-1 bg-emerald-950/50 hover:bg-emerald-900 border border-emerald-800 text-emerald-400 text-xs font-bold uppercase transition-colors cursor-pointer">W</button>
+                                    <button onclick="settleTicket('${slip.id}', 'loss')" class="px-3 py-1 bg-rose-950/50 hover:bg-rose-900 border border-rose-800 text-rose-400 text-xs font-bold uppercase transition-colors cursor-pointer">L</button>
+                                ` : `
+                                    <button onclick="settleTicket('${slip.id}', 'pending')" class="text-xs text-neutral-500 hover:text-white uppercase tracking-wider underline transition-colors cursor-pointer">Reopen</button>
+                                `}
+                                <button onclick="triggerEditTicket('${slip.id}')" class="text-xs text-neutral-400 hover:text-white uppercase tracking-wider underline pl-1 transition-colors cursor-pointer">Correction</button>
+                                <button onclick="deleteTicket('${slip.id}')" class="text-xs text-neutral-600 hover:text-rose-500 pl-1 transition-colors cursor-pointer">Wipe</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                if(slip.status === 'pending') {
+                    openContainer.innerHTML += htmlCard;
+                } else {
+                    settledContainer.innerHTML += htmlCard;
+                }
+            });
+
+            if(openContainer.innerHTML === '') openContainer.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider text-center py-12">No exposure running. All positions clear.</p>`;
+            if(settledContainer.innerHTML === '') settledContainer.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider text-center py-12">No settled files logged inside standard database.</p>`;
+
+            calculateStatsMetrics();
+        }
+
+        function calculateStatsMetrics() {
+            let handle = 0;
+            let netYield = 0;
+            let wins = 0;
+            let losses = 0;
+
+            ledger.forEach(slip => {
+                if(slip.status !== 'pending') {
+                    handle += slip.risk;
+                    if(slip.status === 'win') {
+                        wins++;
+                        netYield += slip.profit;
+                    } else if(slip.status === 'loss') {
+                        losses++;
+                        netYield -= slip.risk;
+                    }
+                }
+            });
+
+            const totalSettled = wins + losses;
+            const winPct = totalSettled > 0 ? ((wins / totalSettled) * 100).toFixed(1) : '0.0';
+
+            // DOM UI Injection
+            document.getElementById('stat-handle').innerText = `$${handle.toFixed(2)}`;
+            
+            const yieldEl = document.getElementById('stat-yield');
+            yieldEl.innerText = `${netYield >= 0 ? '+' : ''}$${netYield.toFixed(2)}`;
+            yieldEl.className = `text-xl font-bold mt-1 ${netYield >= 0 ? 'text-emerald-400' : 'text-rose-500'}`;
+
+            document.getElementById('stat-record').innerText = `${wins} - ${losses}`;
+            document.getElementById('stat-pct').innerText = `${winPct}%`;
+
+            renderIntervalAnalysis();
+        }
+
+        function toggleTimeframe(frame) {
+            currentTimeframeView = frame;
+            document.getElementById('btn-view-week').className = frame === 'week' ? 'px-3 py-1 bg-neutral-800 text-white font-bold' : 'px-3 py-1 border border-neutral-800 text-neutral-400';
+            document.getElementById('btn-view-month').className = frame === 'month' ? 'px-3 py-1 bg-neutral-800 text-white font-bold' : 'px-3 py-1 border border-neutral-800 text-neutral-400';
+            renderIntervalAnalysis();
+        }
+
+        function renderIntervalAnalysis() {
+            const container = document.getElementById('timeframe-container');
+            container.innerHTML = '';
+
+            // Grouping allocations
+            const groups = {};
+
+            ledger.forEach(slip => {
+                if(slip.status === 'pending') return;
+                
+                const d = new Date(slip.date);
+                let key = '';
+
+                if(currentTimeframeView === 'month') {
+                    key = d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+                } else {
+                    // Group cleanly by historical Year-Week indexing sequence
+                    const firstDayOfYear = new Date(d.getFullYear(), 0, 1);
+                    const pastDaysOfYear = (d - firstDayOfYear) / 86400000;
+                    const weekNum = Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7);
+                    key = `Year ${d.getFullYear()} / Wk ${weekNum}`;
+                }
+
+                if(!groups[key]) {
+                    groups[key] = { net: 0, wins: 0, losses: 0, handle: 0 };
+                }
+
+                groups[key].handle += slip.risk;
+                if(slip.status === 'win') {
+                    groups[key].wins++;
+                    groups[key].net += slip.profit;
+                } else {
+                    groups[key].losses++;
+                    groups[key].net -= slip.risk;
+                }
+            });
+
+            const keys = Object.keys(groups).sort((a,b) => b.localeCompare(a)); // Visual tracking priority order
+
+            if(keys.length === 0) {
+                container.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider py-4">Awaiting closed data allocations to render timeframe index graphs.</p>`;
+                return;
+            }
+
+            keys.forEach(k => {
+                const data = groups[k];
+                const netDisplay = `${data.net >= 0 ? '+' : ''}$${data.net.toFixed(2)}`;
+                const colorClass = data.net >= 0 ? 'text-emerald-400' : 'text-rose-500';
+
+                container.innerHTML += `
+                    <div class="flex justify-between items-center border-b border-neutral-900 pb-2">
+                        <div>
+                            <span class="text-white font-bold block">${k}</span>
+                            <span class="text-xs text-neutral-500 uppercase tracking-wider">Volume Risked: $${data.handle.toFixed(2)} | Record: ${data.wins}W-${data.losses}L</span>
+                        </div>
+                        <span class="font-mono font-bold ${colorClass}">${netDisplay}</span>
+                    </div>
+                `;
+            });
+        }
+
+        // LIFETIME REPO RECOVERY SYSTEMS (EXPORT / IMPORT SYSTEM)
+        function exportLedgerData() {
+            if(ledger.length === 0 && notesCollection.length === 0) {
+                alert("The local ledger array engine is empty. Initialize entries before building hardcopy file transfers.");
+                return;
+            }
+            // Bundling both datasets into a unified system package
+            const structuralBackup = { ledger: ledger, notes: notesCollection };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(structuralBackup));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `linework_system_backup_${new Date().toISOString().slice(0,10)}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function importLedgerData(event) {
+            const fileReader = new FileReader();
+            fileReader.onload = function(e) {
+                try {
+                    const parsedData = JSON.parse(e.target.result);
+                    
+                    // Support legacy formats alongside unified new format
+                    if(Array.isArray(parsedData)) {
+                        if(confirm("Confirm legacy ticket overwrite? Your note arrays will remain untouched.")) {
+                            ledger = parsedData;
+                            commitToBrowserStorage();
+                            renderLedgerDisplay();
+                            alert("Database recovery completed safely.");
+                        }
+                    } else if(parsedData.ledger || parsedData.notes) {
+                        if(confirm("Confirm overwrite? This action will overwrite your current browser data parameters with this backup file.")) {
+                            ledger = parsedData.ledger || [];
+                            notesCollection = parsedData.notes || [];
+                            commitToBrowserStorage();
+                            localStorage.setItem('linework_notes', JSON.stringify(notesCollection));
+                            renderLedgerDisplay();
+                            renderNotesDisplay();
+                            alert("System parameters successfully synchronized.");
+                        }
+                    } else {
+                        alert("Malformed data model configuration detected. Critical parsing initialization failed.");
+                    }
+                } catch(err) {
+                    alert("Critical operational error parsing database records.");
+                }
+            };
+            fileReader.readAsText(event.target.files[0]);
+        }
+    </script>
+</body>
+</html>
