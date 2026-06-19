@@ -223,7 +223,7 @@
             }
         }
 
-        function appendLegInputs(valSelection = '', valOddsA = '', valOddsB = '') {
+        function appendLegInputs(valSelection = '', valOddsA = '', valOddsB = '', valMyPick = '') {
             const wrapper = document.getElementById('legs-wrapper');
             const legIndex = wrapper.children.length;
 
@@ -231,9 +231,15 @@
             htmlNode.className = "p-3 border border-neutral-900 bg-neutral-950/60 space-y-3 position-relative relative";
             htmlNode.innerHTML = `
                 ${legIndex > 1 && currentSlipMode === 'parlay' ? `<button type="button" onclick="this.parentElement.remove()" class="absolute top-1 right-2 text-neutral-600 hover:text-white text-xs cursor-pointer">×</button>` : ''}
-                <div>
-                    <label class="block text-[10px] text-neutral-500 uppercase mb-1">Selection / Matchup (Leg #${legIndex + 1})</label>
-                    <input type="text" name="leg-selection" required value="${valSelection}" placeholder="Fighter A vs Fighter B" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Bout Matchup (Leg #${legIndex + 1})</label>
+                        <input type="text" name="leg-selection" required value="${valSelection}" placeholder="Fighter A vs Fighter B" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] text-neutral-500 uppercase mb-1">Your Pick (Target Winner)</label>
+                        <input type="text" name="leg-mypick" required value="${valMyPick}" placeholder="Fighter A" class="w-full bg-neutral-900 border border-neutral-800 p-2 text-white text-xs focus:outline-none focus:border-neutral-500">
+                    </div>
                 </div>
                 <div class="grid grid-cols-2 gap-4">
                     <div>
@@ -271,10 +277,10 @@
 
             if (ticket.legs && ticket.legs.length > 0) {
                 ticket.legs.forEach(leg => {
-                    appendLegInputs(leg.selection, leg.oddsA || '', leg.oddsB || '');
+                    appendLegInputs(leg.selection, leg.oddsA || '', leg.oddsB || '', leg.myPick || '');
                 });
             } else {
-                appendLegInputs(ticket.selection, '', '');
+                appendLegInputs(ticket.selection || '', '', '', ticket.myPick || ticket.selection || '');
             }
         }
 
@@ -296,12 +302,14 @@
 
             for (let i = 0; i < legBlocks.length; i++) {
                 const selectionVal = legBlocks[i].querySelector('input[name="leg-selection"]').value;
+                const myPickVal = legBlocks[i].querySelector('input[name="leg-mypick"]').value;
                 const oddsAVal = legBlocks[i].querySelector('input[name="leg-oddsa"]').value;
                 const oddsBVal = legBlocks[i].querySelector('input[name="leg-oddsb"]').value;
-                legsData.push({ selection: selectionVal, oddsA: oddsAVal, oddsB: oddsBVal });
+                legsData.push({ selection: selectionVal, myPick: myPickVal, oddsA: oddsAVal, oddsB: oddsBVal });
             }
 
-            const primarySelectionString = legsData.map(l => l.selection).join(' + ');
+            // The main card title string displays only your explicit picked selections linked together
+            const primarySelectionString = legsData.map(l => l.myPick).join(' + ');
 
             if (editId) {
                 const index = ledger.findIndex(s => s.id === editId);
@@ -388,7 +396,6 @@
             const sortedNotes = [...notesCollection].sort((a,b) => b.id.localeCompare(a.id));
 
             sortedNotes.forEach(note => {
-                // Preserving raw text line breaks inside presentation layer cleanly
                 const formattedBody = note.body.replace(/\n/g, '<br>');
                 container.innerHTML += `
                     <div class="ticket-pending p-5 flex flex-col justify-between border border-neutral-800 bg-neutral-900/10 space-y-3">
@@ -440,7 +447,6 @@
             openContainer.innerHTML = '';
             settledContainer.innerHTML = '';
 
-            // Sort newest date inputs first
             const sortedLedger = [...ledger].sort((a,b) => new Date(b.date) - new Date(a.date));
 
             sortedLedger.forEach(slip => {
@@ -456,7 +462,8 @@
                         if (leg.oddsA || leg.oddsB) {
                             oddsSub = `<span class="text-[10px] text-neutral-500">(${leg.oddsA ? 'A: ' + leg.oddsA : ''}${leg.oddsA && leg.oddsB ? ' / ' : ''}${leg.oddsB ? 'B: ' + leg.oddsB : ''})</span>`;
                         }
-                        legsMetaMarkup += `<p class="text-xs text-neutral-300 font-medium">${leg.selection} ${oddsSub}</p>`;
+                        // Highlights your explicit selected pick bolded right next to the overall context matchup
+                        legsMetaMarkup += `<p class="text-xs text-neutral-300 font-medium">${leg.selection} <span class="text-white font-bold">[Pick: ${leg.myPick}]</span> ${oddsSub}</p>`;
                     });
                     legsMetaMarkup += `</div>`;
                 }
@@ -468,7 +475,7 @@
                                 <span class="text-xs uppercase bg-neutral-800 text-neutral-400 px-2 py-0.5 tracking-wider font-semibold">${slip.event}</span>
                                 <span class="text-xs text-neutral-500">${slip.date}</span>
                             </div>
-                            <h4 class="text-white font-bold text-base pt-1 ${slip.legs && slip.legs.length > 1 ? 'text-sm text-neutral-400 font-semibold' : ''}">${slip.selection}</h4>
+                            <h4 class="text-white font-black tracking-wide text-base pt-1">${slip.selection}</h4>
                             ${legsMetaMarkup}
                             <p class="text-xs text-neutral-400 uppercase tracking-wide pt-1">Market Style: <span class="text-white">${slip.type}</span></p>
                         </div>
@@ -530,7 +537,6 @@
             const totalSettled = wins + losses;
             const winPct = totalSettled > 0 ? ((wins / totalSettled) * 100).toFixed(1) : '0.0';
 
-            // DOM UI Injection
             document.getElementById('stat-handle').innerText = `$${handle.toFixed(2)}`;
             
             const yieldEl = document.getElementById('stat-yield');
@@ -554,7 +560,6 @@
             const container = document.getElementById('timeframe-container');
             container.innerHTML = '';
 
-            // Grouping allocations
             const groups = {};
 
             ledger.forEach(slip => {
@@ -566,7 +571,6 @@
                 if(currentTimeframeView === 'month') {
                     key = d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
                 } else {
-                    // Group cleanly by historical Year-Week indexing sequence
                     const firstDayOfYear = new Date(d.getFullYear(), 0, 1);
                     const pastDaysOfYear = (d - firstDayOfYear) / 86400000;
                     const weekNum = Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7);
@@ -587,7 +591,7 @@
                 }
             });
 
-            const keys = Object.keys(groups).sort((a,b) => b.localeCompare(a)); // Visual tracking priority order
+            const keys = Object.keys(groups).sort((a,b) => b.localeCompare(a));
 
             if(keys.length === 0) {
                 container.innerHTML = `<p class="text-neutral-600 text-xs uppercase tracking-wider py-4">Awaiting closed data allocations to render timeframe index graphs.</p>`;
@@ -611,13 +615,11 @@
             });
         }
 
-        // LIFETIME REPO RECOVERY SYSTEMS (EXPORT / IMPORT SYSTEM)
         function exportLedgerData() {
             if(ledger.length === 0 && notesCollection.length === 0) {
                 alert("The local ledger array engine is empty. Initialize entries before building hardcopy file transfers.");
                 return;
             }
-            // Bundling both datasets into a unified system package
             const structuralBackup = { ledger: ledger, notes: notesCollection };
             const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(structuralBackup));
             const downloadAnchor = document.createElement('a');
@@ -634,7 +636,6 @@
                 try {
                     const parsedData = JSON.parse(e.target.result);
                     
-                    // Support legacy formats alongside unified new format
                     if(Array.isArray(parsedData)) {
                         if(confirm("Confirm legacy ticket overwrite? Your note arrays will remain untouched.")) {
                             ledger = parsedData;
